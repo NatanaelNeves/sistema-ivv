@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Função auxiliar para verificar se o usuário está autenticado
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Função para verificar o papel do usuário
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    
+    // Regras para usuários
+    match /users/{userId} {
+      // Permitir ler o próprio perfil
+      allow read: if isAuthenticated() && request.auth.uid == userId;
+      
+      // IVV Admin pode ler todos os usuários
+      allow read: if isAuthenticated() && getUserRole() == 'ivv_admin';
+      
+      // Apenas admins podem criar/atualizar usuários
+      allow write: if isAuthenticated() && getUserRole() == 'ivv_admin';
+    }
+    
+    // Regras para GCs
+    match /gcs/{gcId} {
+      // GC Leader pode ler o próprio GC
+      allow read: if isAuthenticated() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.gc_id == gcId ||
+        getUserRole() in ['tribe_leader', 'ivv_admin']
+      );
+      
+      // Apenas Tribe Leader e IVV Admin podem criar/editar GCs
+      allow write: if isAuthenticated() && getUserRole() in ['tribe_leader', 'ivv_admin'];
+    }
+    
+    // Regras para Tribos
+    match /tribes/{tribeId} {
+      // Tribe Leader pode ler a própria tribo
+      allow read: if isAuthenticated() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.tribe_id == tribeId ||
+        getUserRole() == 'ivv_admin'
+      );
+      
+      // Apenas IVV Admin pode criar/editar tribos
+      allow write: if isAuthenticated() && getUserRole() == 'ivv_admin';
+    }
+    
+    // Regras para Relatórios
+    match /reports/{reportId} {
+      // GC Leader pode ler os próprios relatórios
+      // Tribe Leader pode ler relatórios da sua tribo
+      // IVV Admin pode ler tudo
+      allow read: if isAuthenticated() && (
+        resource.data.gc_id == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.gc_id ||
+        resource.data.tribe_id == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.tribe_id ||
+        getUserRole() == 'ivv_admin'
+      );
+      
+      // GC Leader pode criar relatórios do próprio GC
+      allow create: if isAuthenticated() && getUserRole() == 'gc_leader';
+      
+      // GC Leader e Tribe Leader podem atualizar
+      allow update: if isAuthenticated() && getUserRole() in ['gc_leader', 'tribe_leader', 'ivv_admin'];
+      
+      // Apenas IVV Admin pode deletar
+      allow delete: if isAuthenticated() && getUserRole() == 'ivv_admin';
+    }
+  }
+}

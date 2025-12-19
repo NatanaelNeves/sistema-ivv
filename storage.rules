@@ -1,0 +1,32 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Função auxiliar para verificar se o usuário está autenticado
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Função para verificar o papel do usuário
+    function getUserRole() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role;
+    }
+    
+    // Regras para comprovantes
+    match /comprovantes/{fileName} {
+      // Permitir leitura para usuários autenticados
+      allow read: if isAuthenticated();
+      
+      // Permitir upload para GC Leaders, Tribe Leaders e IVV Admins
+      allow create: if isAuthenticated() && getUserRole() in ['gc_leader', 'tribe_leader', 'ivv_admin'];
+      
+      // Apenas IVV Admin pode deletar
+      allow delete: if isAuthenticated() && getUserRole() == 'ivv_admin';
+    }
+    
+    // Bloquear acesso a outras pastas
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
